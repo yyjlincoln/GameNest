@@ -1,0 +1,43 @@
+name: gamenest
+x-common: &common
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  pids_limit: 96
+  environment:
+    PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:?set HTTPS origin}
+    NODE_ENV: production
+  logging:
+    options:
+      max-size: 5m
+      max-file: "2"
+services:
+  game:
+    <<: *common
+    build: {context: ., target: game}
+    networks: [private]
+    mem_limit: 768m
+    cpus: 1.5
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/').then(r=>process.exit(r.ok?0:1))"]
+      interval: 30s
+      start_period: 10s
+      start_interval: 2s
+      timeout: 5s
+  gate:
+    <<: *common
+    build: {context: ., target: gate}
+    depends_on:
+      game: {condition: service_healthy}
+    networks: [private, default]
+    ports: ["${GATE_BIND:-127.0.0.1:18085}:8080"]
+    secrets: [site_digest]
+    mem_limit: 128m
+    cpus: 0.5
+networks:
+  private:
+    internal: true
+secrets:
+  site_digest:
+    file: ./site_digest

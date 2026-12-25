@@ -1,3 +1,5 @@
+> **Private online play** — [Docker setup, shared site secret and HTTPS routing](ONLINE.md). Use Compose for gated access. The standalone LAN commands below start an ungated server.
+
 <div align="center">
 
 <img src="docs/media/banner.jpg" alt="GameNest" width="100%" />

@@ -1,0 +1,13 @@
+**
+!gate/main.go
+!package.json
+!package-lock.json
+!server.js
+!startup-port.js
+!lan-peers.js
+!LICENSE
+!NOTICE
+!games/**
+!bots/**
+!public/**
+!lang/**

@@ -110,3 +110,6 @@ public/mockups/
 # 
 docs/plans/
 nodejs-mobile-v*-android/
+
+/site_digest
+/site_secret

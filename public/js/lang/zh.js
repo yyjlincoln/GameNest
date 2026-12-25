@@ -43,7 +43,7 @@
     'leave_confirm_leave': '离开',
     'list_sep': '、',
     'last_game_chip': '继续玩：%s',
-    'lan_rooms_title': '局域网房间',
+    'lan_rooms_title': '公开房间',
     'lan_rooms_empty': '暂无可加入的房间',
     'lan_rooms_refresh': '刷新',
     'lan_room_join': '加入',

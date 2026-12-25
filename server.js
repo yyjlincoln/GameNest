@@ -58,6 +58,11 @@ const { getNextPort, isRecoverablePortError } = require('./startup-port');
 const { createFinder } = require('./lan-peers');
 
 const PORT = parseInt(process.env.PORT) || 3000;
+// A configured public origin switches the server from local discovery to online play.
+const PUBLIC_ORIGIN = (process.env.PUBLIC_ORIGIN || '').replace(/\/$/, '');
+if (PUBLIC_ORIGIN && (!PUBLIC_ORIGIN.startsWith('https://') || new URL(PUBLIC_ORIGIN).origin !== PUBLIC_ORIGIN)) {
+  throw new Error('PUBLIC_ORIGIN must be an HTTPS origin without a path');
+}
 const MAX_PORT_RETRIES = 5;
 // Reconnect grace: 2 minutes mid-game, 5 minutes in the waiting room / after the game.
 // GAMENEST_GRACE_SCALE shortens every grace period below (tests only).
@@ -149,6 +154,7 @@ app.use(express.static(path.join(__dirname, 'public'), {
 }));
 
 function roomShareUrl(req, room) {
+  if (PUBLIC_ORIGIN) return PUBLIC_ORIGIN + '/?room=' + encodeURIComponent(room);
   let host = req.get('Host') || 'localhost:3000';
   // Only a plain host[:port] is trusted; a crafted Host header falls back to localhost handling.
   if (!/^[A-Za-z0-9.-]+(:\d{1,5})?$/.test(host)) host = 'localhost:' + activePort;
@@ -194,7 +200,7 @@ app.get('/api/room-exists/:roomId', (req, res) => {
 // The lobby of the person at this device also lists rooms on other devices of the same Wi-Fi.
 // Off on Linux (web hosts), which must never probe the network they sit in; GAMENEST_LAN_SCAN=1 turns
 // it on there, 0 turns it off anywhere, and a list of host:port asks only those (tests).
-const LAN_SCAN = process.env.GAMENEST_LAN_SCAN || (process.platform === 'linux' ? '0' : '1');
+const LAN_SCAN = PUBLIC_ORIGIN ? '0' : process.env.GAMENEST_LAN_SCAN || (process.platform === 'linux' ? '0' : '1');
 const lanFinder = LAN_SCAN === '0' ? null : createFinder({
   own: getShareableLanIPs, fixed: LAN_SCAN === '1' ? null : LAN_SCAN.split(','),
 });
@@ -305,6 +311,7 @@ app.get('/api/seat-status', (req, res) => {
 });
 
 app.get('/network-info', (req, res) => {
+  if (PUBLIC_ORIGIN) return res.sendStatus(404);
   const lanURLs = getShareableLanIPs().map(({ name, ip }) => ({
     name,
     ip,
@@ -319,7 +326,7 @@ app.get('/network-info', (req, res) => {
 
 // 调试接口默认关闭：/api/debug/room/:id 会 dump 原始 state（绕过 playerView，
 // 暴露所有玩家手牌），forceWin 还能直接改判胜负。本地排查用 GAMENEST_DEBUG=1 node server.js 开启。
-const DEBUG_API = process.env.GAMENEST_DEBUG === '1';
+const DEBUG_API = !PUBLIC_ORIGIN && process.env.GAMENEST_DEBUG === '1';
 app.use('/api/debug', (req, res, next) => {
   if (!DEBUG_API) return res.status(404).json({ error: 'not found' });
   next();
@@ -2609,6 +2616,7 @@ function startServer(port, attempt = 0) {
   const isEnvPort = 'PORT' in process.env;
   const onListening = () => {
     activePort = port;
+    if (PUBLIC_ORIGIN) return console.log('GameNest ready for online play on port', port);
     const lanIPs = getShareableLanIPs();
 
     console.log('');

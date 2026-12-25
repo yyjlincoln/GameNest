@@ -40,7 +40,11 @@
 
   // host: '' = the room is on the server this page came from; 'ip:port' = on another device of the
   // Wi-Fi (server.js /api/nearby-rooms). The page stays our own, only the socket goes there.
-  function validHost(h) { return typeof h === 'string' && /^(\d{1,3}\.){3}\d{1,3}:\d{2,5}$/.test(h) ? h : ''; }
+  function validHost(h) {
+    // HTTPS games always stay on the current origin, even with a saved LAN session.
+    if (root.location && root.location.protocol === 'https:') return '';
+    return typeof h === 'string' && /^(\d{1,3}\.){3}\d{1,3}:\d{2,5}$/.test(h) ? h : '';
+  }
 
   var api = {
     TTL: TTL,

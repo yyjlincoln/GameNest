@@ -1,0 +1,18 @@
+services:
+  gate:
+    ports: !reset []
+    networks: !override [private, ingress]
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: dokploy-network
+      traefik.http.routers.gamenest-web.entrypoints: web
+      traefik.http.routers.gamenest-web.rule: Host(`${SITE_HOST:?set hostname}`)
+      traefik.http.routers.gamenest-web.middlewares: redirect-to-https@file
+      traefik.http.routers.gamenest-secure.entrypoints: websecure
+      traefik.http.routers.gamenest-secure.rule: Host(`${SITE_HOST:?set hostname}`)
+      traefik.http.routers.gamenest-secure.tls.certresolver: letsencrypt
+      traefik.http.services.gamenest.loadbalancer.server.port: "8080"
+networks:
+  ingress:
+    name: dokploy-network
+    external: true
