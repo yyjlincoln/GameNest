@@ -2,7 +2,8 @@
 package main
 
 import (
-	"crypto/rand"
+	"crypto/hmac"
+	"crypto/pbkdf2"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
@@ -12,19 +13,20 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 )
 
 const cookie = "__Host-gamenest"
-const lifetime = 24 * time.Hour
+const lifetime = 30 * 24 * time.Hour
 const page = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Enter GameNest</title><style>
 *{box-sizing:border-box}body{margin:0;display:grid;place-items:center;min-height:100svh;background:#10243a;color:#f7fafc;font:17px system-ui}
 form{width:min(90vw,24rem);padding:2rem;border-radius:22px;background:#193651}
 h1{margin:0 0 1.5rem;letter-spacing:-1px}input,button{display:block;width:100%;font:inherit;padding:.8em;border:0;border-radius:10px;margin-top:.6em}button{font-weight:bold;cursor:pointer;background:#71ebc3;color:#10243a;margin-top:1.2em}
-</style><form method="post"><h1>GameNest</h1><label>Site secret<input type="password" name="secret" required autofocus autocomplete="current-password"></label><button>Enter lobby</button>`
+</style><form method="post"><h1>GameNest</h1><label>Site secret<input type="password" name="secret" maxlength="8" pattern="[A-Z0-9]{8}" autocapitalize="characters" required autofocus autocomplete="current-password"></label><button>Enter lobby</button>`
 
 func main() {
 	origin := os.Getenv("PUBLIC_ORIGIN")
@@ -36,8 +38,8 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	digest, err := hex.DecodeString(strings.TrimSpace(string(b)))
-	if err != nil || len(digest) != 32 {
+	config, err := hex.DecodeString(strings.TrimSpace(string(b)))
+	if err != nil || len(config) != 80 {
 		log.Fatal("invalid site digest")
 	}
 	target, _ := url.Parse("http://game:3000")
@@ -51,7 +53,12 @@ func main() {
 		return nil
 	}}
 	var mu sync.Mutex
-	sessions := map[string]time.Time{}
+	salt, digest, signingKey := config[:16], config[16:48], config[48:]
+	sign := func(expiry string) string {
+		mac := hmac.New(sha256.New, signingKey)
+		io.WriteString(mac, origin+"|"+expiry)
+		return hex.EncodeToString(mac.Sum(nil))
+	}
 	// A global budget avoids trusting forwarded IP headers. Use a random secret.
 	attempts := 0
 	window := time.Now()
@@ -88,7 +95,11 @@ func main() {
 				io.WriteString(w, "Too many attempts. Try again in one minute.")
 				return
 			}
-			sum := sha256.Sum256([]byte(r.PostForm.Get("secret")))
+			secret := r.PostForm.Get("secret")
+			var sum []byte
+			if len(secret) == 8 {
+				sum, _ = pbkdf2.Key(sha256.New, secret, salt, 600000, 32)
+			}
 			if subtle.ConstantTimeCompare(sum[:], digest) != 1 {
 				attempts++
 				h.Set("Content-Type", "text/html; charset=utf-8")
@@ -96,19 +107,8 @@ func main() {
 				io.WriteString(w, page+"<p>Incorrect secret. Try again.</p></form>")
 				return
 			}
-			for k, end := range sessions {
-				if !end.After(now) {
-					delete(sessions, k)
-				}
-			}
-			if len(sessions) >= 4096 {
-				w.WriteHeader(503)
-				return
-			}
-			var token [32]byte
-			rand.Read(token[:])
-			id := hex.EncodeToString(token[:])
-			sessions[id] = now.Add(lifetime)
+			expiry := strconv.FormatInt(time.Now().Add(lifetime).Unix(), 10)
+			id := expiry + "." + sign(expiry)
 			http.SetCookie(w, &http.Cookie{Name: cookie, Value: id, Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode, MaxAge: int(lifetime.Seconds())})
 			h.Set("Location", origin+r.RequestURI)
 			w.WriteHeader(303)
@@ -121,9 +121,9 @@ func main() {
 		c, err := r.Cookie(cookie)
 		allowed := false
 		if err == nil {
-			mu.Lock()
-			allowed = time.Now().Before(sessions[c.Value])
-			mu.Unlock()
+			expiry, signature, ok := strings.Cut(c.Value, ".")
+			end, parseErr := strconv.ParseInt(expiry, 10, 64)
+			allowed = ok && parseErr == nil && time.Now().Unix() < end && hmac.Equal([]byte(signature), []byte(sign(expiry)))
 		}
 		if !allowed {
 			if ws {

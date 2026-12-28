@@ -39,11 +39,12 @@ async function test(){
     assert.match(r.headers['cache-control'],/no-store/);
   }
   assert.equal((await request('/',null,'incorrect')).status,401);
+  assert.match(secret,/^(?=.*[A-Z])(?=.*[0-9])[A-Z0-9]{8}$/);
   const r=await request('/?room=1234',null,secret);
   assert.equal(r.status,303);
   assert.equal(r.headers.location,origin+'/?room=1234');
   const value=r.headers['set-cookie'][0];
-  for(const flag of ['Secure','HttpOnly','SameSite=Lax'])assert(value.includes(flag));
+  for(const flag of ['Secure','HttpOnly','SameSite=Lax','Max-Age=2592000'])assert(value.includes(flag));
   const cookie=value.split(';')[0];
   for(const path of ['/','/api/rooms','/js/session-store.js','/qr?room=1234']){
     const page=await request(path,cookie);
